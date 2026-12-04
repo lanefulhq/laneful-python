@@ -13,7 +13,9 @@ from laneful import (
     DropReason,
     Email,
     GooglePostmasterParams,
+    DEFAULT_ORG_BASE_URL,
     LanefulClient,
+    LanefulOrgClient,
     ListBouncesParams,
     ListDomainFleetRadarParams,
     ListLanesParams,
@@ -29,9 +31,9 @@ from laneful import (
 from laneful.exceptions import LanefulAPIError
 
 try:
-    from laneful import AsyncLanefulClient
+    from laneful import AsyncLanefulClient, AsyncLanefulOrgClient
 
-    HAS_ASYNC = AsyncLanefulClient is not None
+    HAS_ASYNC = AsyncLanefulOrgClient is not None
 except ImportError:  # pragma: no cover
     HAS_ASYNC = False
 
@@ -356,7 +358,7 @@ def _response(body, status=200):
 @patch("requests.Session.request")
 def test_sync_requests(mock_request, name, call, method, path, params, body):
     mock_request.return_value = _response({})
-    call(LanefulClient("https://api.laneful.net", "token"))
+    call(LanefulOrgClient("token"))
     kwargs = mock_request.call_args[1]
     assert kwargs["method"] == method
     assert kwargs["url"] == "https://api.laneful.net/v1" + path
@@ -369,7 +371,7 @@ def test_sync_requests(mock_request, name, call, method, path, params, body):
     "name,call,method,path,params,body", CASES, ids=[c[0] for c in CASES]
 )
 def test_async_requests(name, call, method, path, params, body):
-    client = AsyncLanefulClient("https://api.laneful.net", "token")
+    client = AsyncLanefulOrgClient("token")
     client._make_request = AsyncMock(return_value={})
     asyncio.run(call(client))
     client._make_request.assert_awaited_once_with(
@@ -379,7 +381,7 @@ def test_async_requests(name, call, method, path, params, body):
 
 @patch("requests.Session.request")
 def test_decodes_new_responses(mock_request):
-    client = LanefulClient("https://api.laneful.net", "token")
+    client = LanefulOrgClient("token")
 
     mock_request.return_value = _response(
         {
@@ -469,7 +471,7 @@ def test_decodes_new_responses(mock_request):
 def test_verify_domain_raises_status(mock_request):
     mock_request.return_value = _response({"error": "not issued yet"}, status=503)
     with pytest.raises(LanefulAPIError) as excinfo:
-        LanefulClient("https://api.laneful.net", "token").verify_domain(
+        LanefulOrgClient("token").verify_domain(
             1, "example.com"
         )
     assert excinfo.value.status_code == 503
@@ -497,3 +499,23 @@ def test_drop_reason_and_queue_time():
     assert DropReason(drop.data["reason"]) is DropReason.SUPPRESSED
     delivery = WebhookEvent.from_dict({"event": "delivery", "queue_time_sec": 3})
     assert delivery.data["queue_time_sec"] == 3
+
+
+def test_org_client_defaults_to_org_host():
+    assert DEFAULT_ORG_BASE_URL == "https://api.laneful.net"
+    assert LanefulOrgClient("token").base_url == DEFAULT_ORG_BASE_URL
+    assert LanefulOrgClient("token", base_url="http://localhost").base_url == (
+        "http://localhost"
+    )
+
+
+def test_clients_keep_their_own_methods():
+    assert not hasattr(LanefulClient, "list_domains")
+    assert not hasattr(LanefulOrgClient, "send_email")
+
+
+@pytest.mark.skipif(not HAS_ASYNC, reason="aiohttp not available")
+def test_async_clients_keep_their_own_methods():
+    assert not hasattr(AsyncLanefulClient, "list_domains")
+    assert not hasattr(AsyncLanefulOrgClient, "send_email")
+    assert AsyncLanefulOrgClient("token").base_url == DEFAULT_ORG_BASE_URL

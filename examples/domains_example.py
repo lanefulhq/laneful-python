@@ -5,31 +5,28 @@ import os
 import sys
 
 from laneful import (
+    DEFAULT_ORG_BASE_URL,
     CreateDomainRequest,
-    LanefulClient,
+    LanefulOrgClient,
     ListDomainsParams,
     UpdateDomainRequest,
 )
 
 
 def main() -> None:
-    base_url = (
-        os.environ.get("LANEFUL_ORG_BASE_URL")
-        or os.environ.get("LANEFUL_BASE_URL")
-        or "https://api.laneful.net"
-    )
-    auth_token = os.environ.get("LANEFUL_AUTH_TOKEN")
+    base_url = os.environ.get("LANEFUL_ORG_BASE_URL") or DEFAULT_ORG_BASE_URL
+    auth_token = os.environ.get("LANEFUL_ORG_AUTH_TOKEN")
     workspace_id = int(os.environ.get("LANEFUL_WORKSPACE_ID", "1"))
 
     if not auth_token:
-        print("Missing LANEFUL_AUTH_TOKEN")
+        print("Missing LANEFUL_ORG_AUTH_TOKEN")
         sys.exit(1)
 
-    client = LanefulClient(base_url, auth_token)
-    listing = client.list_domains(workspace_id, ListDomainsParams(limit=50))
+    org = LanefulOrgClient(auth_token, base_url=base_url)
+    listing = org.list_domains(workspace_id, ListDomainsParams(limit=50))
     print(f"Domains: {len(listing.domains)}")
 
-    domain = client.create_domain(
+    domain = org.create_domain(
         workspace_id,
         CreateDomainRequest(
             domain="mydomain.com",
@@ -39,10 +36,10 @@ def main() -> None:
     )
     print(f"Created {domain.domain}, verified={domain.verified}")
 
-    domain = client.verify_domain(workspace_id, "mydomain.com")
+    domain = org.verify_domain(workspace_id, "mydomain.com")
     print(f"Verification: dmarc={domain.dmarc_verified}")
 
-    domain = client.update_domain(
+    domain = org.update_domain(
         workspace_id,
         "mydomain.com",
         UpdateDomainRequest("e59f0a35-05bc-4516-b585-c06f69c3e67e"),

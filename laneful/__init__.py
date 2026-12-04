@@ -12,6 +12,7 @@ Installation:
 from typing import List, Optional, Type
 
 from ._version import __version__
+from .base import DEFAULT_ORG_BASE_URL
 from .exceptions import LanefulAPIError, LanefulAuthError, LanefulError
 from .models import (
     Address,
@@ -90,8 +91,9 @@ from .webhooks import (
 
 # Always available (sync client)
 LanefulClient: Optional[Type] = None
+LanefulOrgClient: Optional[Type] = None
 try:
-    from .client import LanefulClient  # noqa
+    from .client import LanefulClient, LanefulOrgClient  # noqa
 
     _has_sync = True
 except ImportError:
@@ -99,8 +101,9 @@ except ImportError:
 
 # Conditionally available (async client)
 AsyncLanefulClient: Optional[Type] = None
+AsyncLanefulOrgClient: Optional[Type] = None
 try:
-    from .async_client import AsyncLanefulClient  # noqa
+    from .async_client import AsyncLanefulClient, AsyncLanefulOrgClient  # noqa
 
     _has_async = True
 except ImportError:
@@ -109,6 +112,7 @@ except ImportError:
 # Build __all__ dynamically based on available imports
 __all__ = [
     "__version__",
+    "DEFAULT_ORG_BASE_URL",
     # Models (always available)
     "Address",
     "Attachment",
@@ -186,9 +190,9 @@ __all__ = [
 
 # Add clients if available
 if _has_sync:
-    __all__.append("LanefulClient")
+    __all__.extend(["LanefulClient", "LanefulOrgClient"])
 if _has_async:
-    __all__.append("AsyncLanefulClient")
+    __all__.extend(["AsyncLanefulClient", "AsyncLanefulOrgClient"])
 
 
 # Convenience functions to check what's available

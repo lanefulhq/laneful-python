@@ -3,41 +3,26 @@ Base client functionality shared between sync and async clients.
 """
 
 import json
-from abc import ABC, abstractmethod
+from abc import ABC
 from typing import Any, Dict, Optional
 from urllib.parse import quote, urljoin
 
 from ._version import __version__
 from .exceptions import LanefulAPIError, LanefulAuthError
-from .models import Email, EmailList, EmailResponse, EmailResponseList, MailSettings
-from .org_calls import OrgCallsMixin
+from .models import EmailList, EmailResponse, EmailResponseList, MailSettings
 from .org_models import (
-    CreateDomainRequest,
-    Domain,
-    ListDomainSpamRatioRadarParams,
-    ListDomainSpamRatioRadarResponse,
-    ListDomainsParams,
-    ListDomainsResponse,
-    ListGooglePostmasterSpamReportsParams,
-    ListGooglePostmasterSpamReportsResponse,
-    ListSndsReportsParams,
-    ListSndsReportsResponse,
-    ListUnsubscribeGroupsParams,
-    ListUnsubscribeGroupsResponse,
-    SuccessResponse,
     UnsubscribeGroup,
-    UpdateDomainRequest,
 )
 
+# Host of the organization API.
+DEFAULT_ORG_BASE_URL = "https://api.laneful.net"
 
-class BaseLanefulClient(OrgCallsMixin, ABC):
+
+class BaseLanefulClient(ABC):
     """
     Base class for Laneful API clients.
 
-    This abstract base class provides common functionality for both sync and async clients.
-    Email sending uses a send host (https://your-endpoint.send.laneful.net).
-    Domain, unsubscribe-group, and analytics endpoints use the organization
-    API host (https://api.laneful.net).
+    Common functionality for the sending and organization API clients, sync and async.
     """
 
     def __init__(
@@ -168,105 +153,3 @@ class BaseLanefulClient(OrgCallsMixin, ABC):
         if isinstance(payload, dict):
             return UnsubscribeGroup.from_dict(payload)
         return UnsubscribeGroup.from_dict(data)
-
-    @abstractmethod
-    def send_email(
-        self, email: Email, mail_settings: Optional[MailSettings] = None
-    ) -> EmailResponse:
-        """Send a single email. Must be implemented by subclasses."""
-        pass
-
-    @abstractmethod
-    def send_emails(
-        self, emails: EmailList, mail_settings: Optional[MailSettings] = None
-    ) -> EmailResponseList:
-        """Send multiple emails. Must be implemented by subclasses."""
-        pass
-
-    @abstractmethod
-    def get_email_status(self, message_id: str) -> Dict[str, Any]:
-        """Get email status. Must be implemented by subclasses."""
-        pass
-
-    @abstractmethod
-    def list_unsubscribe_groups(
-        self, workspace_id: int, params: Optional[ListUnsubscribeGroupsParams] = None
-    ) -> ListUnsubscribeGroupsResponse:
-        """List unsubscribe groups for a workspace."""
-        pass
-
-    @abstractmethod
-    def create_unsubscribe_group(
-        self, workspace_id: int, name: str
-    ) -> UnsubscribeGroup:
-        """Create an unsubscribe group in a workspace."""
-        pass
-
-    @abstractmethod
-    def update_unsubscribe_group(
-        self, workspace_id: int, unsubscribe_group_id: int, name: str
-    ) -> UnsubscribeGroup:
-        """Update an unsubscribe group."""
-        pass
-
-    @abstractmethod
-    def list_domains(
-        self, workspace_id: int, params: Optional[ListDomainsParams] = None
-    ) -> ListDomainsResponse:
-        """List sending domains for a workspace."""
-        pass
-
-    @abstractmethod
-    def get_domain(self, workspace_id: int, domain: str) -> Domain:
-        """Get a single sending domain by name."""
-        pass
-
-    @abstractmethod
-    def create_domain(self, workspace_id: int, request: CreateDomainRequest) -> Domain:
-        """Create a sending domain in a workspace."""
-        pass
-
-    @abstractmethod
-    def update_domain(
-        self, workspace_id: int, domain: str, request: UpdateDomainRequest
-    ) -> Domain:
-        """Update a domain's mutable settings."""
-        pass
-
-    @abstractmethod
-    def verify_domain(self, workspace_id: int, domain: str) -> Domain:
-        """Trigger DNS verification for a domain.
-
-        Each of the returned domain's dns_records carries a status. Once the domain is
-        verified and its tracking CNAME points to Laneful, this also issues the tracking
-        hostname's HTTPS certificate. If that fails the domain stays verified and
-        LanefulAPIError is raised with status_code 400 (e.g. a CAA record blocks
-        letsencrypt.org), 429 (rate limited) or 503 (not issued yet); verify again.
-        """
-        pass
-
-    @abstractmethod
-    def delete_domain(self, workspace_id: int, domain: str) -> SuccessResponse:
-        """Delete a sending domain from a workspace."""
-        pass
-
-    @abstractmethod
-    def list_domain_spam_ratio_radar(
-        self, params: Optional[ListDomainSpamRatioRadarParams] = None
-    ) -> ListDomainSpamRatioRadarResponse:
-        """List domains whose spam complaint ratio reached a critical level."""
-        pass
-
-    @abstractmethod
-    def list_google_postmaster_spam_reports(
-        self, params: Optional[ListGooglePostmasterSpamReportsParams] = None
-    ) -> ListGooglePostmasterSpamReportsResponse:
-        """List daily Google Postmaster Tools spam-rate reports."""
-        pass
-
-    @abstractmethod
-    def list_snds_reports(
-        self, params: Optional[ListSndsReportsParams] = None
-    ) -> ListSndsReportsResponse:
-        """List daily Microsoft SNDS reports for the organization's sending IPs."""
-        pass

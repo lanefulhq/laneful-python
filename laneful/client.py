@@ -4,7 +4,7 @@ Synchronous Laneful API client implementation.
 Requires: pip install laneful (included by default)
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, TypeVar
 
 try:
     import requests
@@ -14,10 +14,10 @@ except ImportError:
         "Install with: pip install laneful[sync] or pip install laneful"
     )
 
-from .base import BaseLanefulClient
+from .base import DEFAULT_ORG_BASE_URL, BaseLanefulClient
 from .exceptions import LanefulError
 from .models import Email, EmailList, EmailResponse, EmailResponseList, MailSettings
-from .org_calls import _Call
+from .org_calls import OrgCallsMixin, _Call
 from .org_models import (
     ApiKey,
     ApiKeyRequest,
@@ -66,29 +66,11 @@ from .org_models import (
     Workspace,
 )
 
+_T = TypeVar("_T", bound="_SyncHttpClient")
 
-class LanefulClient(BaseLanefulClient):
-    """
-    Laneful API client for sending emails and managing organization resources.
 
-    Email sending uses a send host (https://your-endpoint.send.laneful.net).
-    Domain, unsubscribe-group, and analytics endpoints use the organization
-    API host (https://api.laneful.net).
-
-    Example:
-        client = LanefulClient("https://custom-endpoint.send.laneful.net", "your-auth-token")
-
-        email = Email(
-            from_address=Address(email="sender@example.com", name="Your Name"),
-            to=[Address(email="recipient@example.com", name="Recipient Name")],
-            subject="Hello from Laneful",
-            text_content="This is a test email.",
-            html_content="<h1>This is a test email.</h1>",
-        )
-
-        response = client.send_email(email)
-        print(f"Email sent successfully: {response.status}")
-    """
+class _SyncHttpClient(BaseLanefulClient):
+    """Synchronous HTTP handling shared by LanefulClient and LanefulOrgClient."""
 
     def __init__(
         self,
@@ -98,7 +80,7 @@ class LanefulClient(BaseLanefulClient):
         verify_ssl: bool = True,
     ) -> None:
         """
-        Initialize the synchronous Laneful client.
+        Initialize the client.
 
         Args:
             base_url: The base URL for the Laneful API endpoint
@@ -161,6 +143,32 @@ class LanefulClient(BaseLanefulClient):
         except requests.exceptions.RequestException as e:
             raise LanefulError(f"Request failed: {str(e)}")
 
+    def close(self) -> None:
+        """Close the HTTP session."""
+        self.session.close()
+
+    def __enter__(self: _T) -> _T:
+        """Context manager entry."""
+        return self
+
+    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+        """Context manager exit."""
+        self.close()
+
+
+class LanefulClient(_SyncHttpClient):
+    """
+    Laneful client for sending email.
+
+    Create it with your account's sending host (https://your-endpoint.send.laneful.net)
+    and a send_only or full_access API key. Workspaces, domains, lanes and the other
+    organization resources are on LanefulOrgClient.
+
+    Example:
+        client = LanefulClient("https://custom-endpoint.send.laneful.net", "your-send-key")
+        response = client.send_email(email)
+    """
+
     def send_email(
         self, email: Email, mail_settings: Optional[MailSettings] = None
     ) -> EmailResponse:
@@ -221,13 +229,43 @@ class LanefulClient(BaseLanefulClient):
         """
         return self._make_request("GET", f"/email/{message_id}/status")
 
+
+class LanefulOrgClient(OrgCallsMixin, _SyncHttpClient):
+    """
+    Laneful organization API client: workspaces, lanes, tracks, domains,
+    unsubscribe groups, webhooks, bounces and unsubscribes, API keys, usage and
+    deliverability analytics.
+
+    It needs an api_only or full_access API key. A key scoped to one workspace can
+    only call that workspace's endpoints.
+
+    Example:
+        org = LanefulOrgClient("your-org-api-key")
+        domains = org.list_domains(workspace_id)
+    """
+
+    def __init__(
+        self,
+        auth_token: str,
+        base_url: str = DEFAULT_ORG_BASE_URL,
+        timeout: float = 30.0,
+        verify_ssl: bool = True,
+    ) -> None:
+        """
+        Initialize the organization API client.
+
+        Args:
+            auth_token: An api_only or full_access API key
+            base_url: Organization API host (default: https://api.laneful.net)
+            timeout: Request timeout in seconds (default: 30.0)
+            verify_ssl: Whether to verify SSL certificates (default: True)
+        """
+        super().__init__(base_url, auth_token, timeout, verify_ssl)
+
     def list_unsubscribe_groups(
         self, workspace_id: int, params: Optional[ListUnsubscribeGroupsParams] = None
     ) -> ListUnsubscribeGroupsResponse:
-        """List unsubscribe groups for a workspace.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """List unsubscribe groups for a workspace."""
         query = params.to_query() if params else None
         return ListUnsubscribeGroupsResponse.from_dict(
             self._make_request(
@@ -238,10 +276,7 @@ class LanefulClient(BaseLanefulClient):
     def create_unsubscribe_group(
         self, workspace_id: int, name: str
     ) -> UnsubscribeGroup:
-        """Create an unsubscribe group in a workspace.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """Create an unsubscribe group in a workspace."""
         return self._parse_unsubscribe_group(
             self._make_request(
                 "POST",
@@ -253,10 +288,7 @@ class LanefulClient(BaseLanefulClient):
     def update_unsubscribe_group(
         self, workspace_id: int, unsubscribe_group_id: int, name: str
     ) -> UnsubscribeGroup:
-        """Update an unsubscribe group.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """Update an unsubscribe group."""
         return self._parse_unsubscribe_group(
             self._make_request(
                 "PATCH",
@@ -268,10 +300,7 @@ class LanefulClient(BaseLanefulClient):
     def list_domains(
         self, workspace_id: int, params: Optional[ListDomainsParams] = None
     ) -> ListDomainsResponse:
-        """List sending domains for a workspace.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """List sending domains for a workspace."""
         query = params.to_query() if params else None
         return ListDomainsResponse.from_dict(
             self._make_request(
@@ -280,20 +309,14 @@ class LanefulClient(BaseLanefulClient):
         )
 
     def get_domain(self, workspace_id: int, domain: str) -> Domain:
-        """Get a single sending domain by name.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """Get a single sending domain by name."""
         encoded = self._encode_path(domain)
         return Domain.from_dict(
             self._make_request("GET", f"/workspaces/{workspace_id}/domains/{encoded}")
         )
 
     def create_domain(self, workspace_id: int, request: CreateDomainRequest) -> Domain:
-        """Create a sending domain in a workspace.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """Create a sending domain in a workspace."""
         return Domain.from_dict(
             self._make_request(
                 "POST", f"/workspaces/{workspace_id}/domains", request.to_dict()
@@ -303,10 +326,7 @@ class LanefulClient(BaseLanefulClient):
     def update_domain(
         self, workspace_id: int, domain: str, request: UpdateDomainRequest
     ) -> Domain:
-        """Update a domain's mutable settings (currently the email track).
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """Update a domain's mutable settings (currently the email track)."""
         encoded = self._encode_path(domain)
         return Domain.from_dict(
             self._make_request(
@@ -317,10 +337,7 @@ class LanefulClient(BaseLanefulClient):
         )
 
     def verify_domain(self, workspace_id: int, domain: str) -> Domain:
-        """Trigger DNS verification for a domain.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """Trigger DNS verification for a domain."""
         encoded = self._encode_path(domain)
         return Domain.from_dict(
             self._make_request(
@@ -329,10 +346,7 @@ class LanefulClient(BaseLanefulClient):
         )
 
     def delete_domain(self, workspace_id: int, domain: str) -> SuccessResponse:
-        """Delete a sending domain from a workspace.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """Delete a sending domain from a workspace."""
         encoded = self._encode_path(domain)
         return SuccessResponse.from_dict(
             self._make_request(
@@ -343,10 +357,7 @@ class LanefulClient(BaseLanefulClient):
     def list_domain_spam_ratio_radar(
         self, params: Optional[ListDomainSpamRatioRadarParams] = None
     ) -> ListDomainSpamRatioRadarResponse:
-        """List domains whose spam complaint ratio reached a critical level.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """List domains whose spam complaint ratio reached a critical level."""
         query = params.to_query() if params else None
         return ListDomainSpamRatioRadarResponse.from_dict(
             self._make_request(
@@ -357,10 +368,7 @@ class LanefulClient(BaseLanefulClient):
     def list_google_postmaster_spam_reports(
         self, params: Optional[ListGooglePostmasterSpamReportsParams] = None
     ) -> ListGooglePostmasterSpamReportsResponse:
-        """List daily Google Postmaster Tools spam-rate reports.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """List daily Google Postmaster Tools spam-rate reports."""
         query = params.to_query() if params else None
         return ListGooglePostmasterSpamReportsResponse.from_dict(
             self._make_request(
@@ -371,10 +379,7 @@ class LanefulClient(BaseLanefulClient):
     def list_snds_reports(
         self, params: Optional[ListSndsReportsParams] = None
     ) -> ListSndsReportsResponse:
-        """List daily Microsoft SNDS reports for the organization's sending IPs.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """List daily Microsoft SNDS reports for the organization's sending IPs."""
         query = params.to_query() if params else None
         return ListSndsReportsResponse.from_dict(
             self._make_request("GET", "/analytics/microsoft-snds/reports", params=query)
@@ -391,154 +396,94 @@ class LanefulClient(BaseLanefulClient):
     def list_workspaces(
         self, params: Optional[ListWorkspacesParams] = None
     ) -> ListWorkspacesResponse:
-        """List the organization's workspaces.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """List the organization's workspaces."""
         return self._run(self._list_workspaces_call(params))  # type: ignore[no-any-return]
 
     def create_workspace(self, name: str) -> Workspace:
-        """Create a workspace.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """Create a workspace."""
         return self._run(self._create_workspace_call(name))  # type: ignore[no-any-return]
 
     def update_workspace(self, workspace_id: int, name: str) -> SuccessResponse:
-        """Rename a workspace.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """Rename a workspace."""
         return self._run(self._update_workspace_call(workspace_id, name))  # type: ignore[no-any-return]
 
     def delete_workspace(self, workspace_id: int) -> SuccessResponse:
         """Delete a workspace.
 
         Its API keys, domains and webhooks are deleted immediately; its remaining data
-        (bounces, unsubscribes, groups, templates, logs, settings) 30 days later.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        (bounces, unsubscribes, groups, templates, logs, settings) 30 days later."""
         return self._run(self._delete_workspace_call(workspace_id))  # type: ignore[no-any-return]
 
     def list_lanes(self, params: Optional[ListLanesParams] = None) -> ListLanesResponse:
-        """List the organization's lanes.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """List the organization's lanes."""
         return self._run(self._list_lanes_call(params))  # type: ignore[no-any-return]
 
     def create_ip_lane(self, title: str) -> str:
-        """Create an IP lane (its IP is assigned automatically) and return its ID.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """Create an IP lane (its IP is assigned automatically) and return its ID."""
         return self._run(self._create_ip_lane_call(title))  # type: ignore[no-any-return]
 
     def create_relay_lane(self, title: str, relay: RelayLane) -> str:
-        """Create an SMTP relay lane (set relay.password) and return its ID.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """Create an SMTP relay lane (set relay.password) and return its ID."""
         return self._run(self._create_relay_lane_call(title, relay))  # type: ignore[no-any-return]
 
     def get_lane(self, lane_id: str) -> Lane:
-        """Get a lane.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """Get a lane."""
         return self._run(self._get_lane_call(lane_id))  # type: ignore[no-any-return]
 
     def delete_lane(self, lane_id: str) -> SuccessResponse:
-        """Delete a lane. Fails with 400 while the lane is in use.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """Delete a lane. Fails with 400 while the lane is in use."""
         return self._run(self._delete_lane_call(lane_id))  # type: ignore[no-any-return]
 
     def list_tracks(
         self, cursor: Optional[str] = None, limit: Optional[int] = None
     ) -> ListTracksResponse:
-        """List the organization's tracks (limit: default 50, max 100).
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """List the organization's tracks (limit: default 50, max 100)."""
         return self._run(self._list_tracks_call(cursor, limit))  # type: ignore[no-any-return]
 
     def create_track(self, request: CreateTrackRequest) -> Track:
-        """Create a track, optionally with lanes.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """Create a track, optionally with lanes."""
         return self._run(self._create_track_call(request))  # type: ignore[no-any-return]
 
     def get_track(self, track_id: str) -> Track:
-        """Get a track.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """Get a track."""
         return self._run(self._get_track_call(track_id))  # type: ignore[no-any-return]
 
     def update_track(self, track_id: str, request: UpdateTrackRequest) -> Track:
-        """Rename a track, add or remove lanes, or replace its tags.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """Rename a track, add or remove lanes, or replace its tags."""
         return self._run(self._update_track_call(track_id, request))  # type: ignore[no-any-return]
 
     def delete_track(self, track_id: str) -> SuccessResponse:
-        """Delete a track. Fails with 400 while the track is in use.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """Delete a track. Fails with 400 while the track is in use."""
         return self._run(self._delete_track_call(track_id))  # type: ignore[no-any-return]
 
     def list_track_lanes(
         self, track_id: str, cursor: Optional[str] = None, limit: Optional[int] = None
     ) -> ListLanesResponse:
-        """List a track's lanes.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """List a track's lanes."""
         return self._run(self._list_track_lanes_call(track_id, cursor, limit))  # type: ignore[no-any-return]
 
     def get_email_usage(self, params: Optional[TimeSeriesParams] = None) -> EmailUsage:
         """How many emails the organization sent, per UTC day or month.
 
-        An email counts as sent when Laneful accepts the send request.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        An email counts as sent when Laneful accepts the send request."""
         return self._run(self._get_email_usage_call(params))  # type: ignore[no-any-return]
 
     def get_email_stats(self, params: Optional[TimeSeriesParams] = None) -> EmailStats:
-        """Deliveries, bounces, drops, complaints, unsubscribes, opens and clicks, per day or month.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """Deliveries, bounces, drops, complaints, unsubscribes, opens and clicks, per day or month."""
         return self._run(self._get_email_stats_call(params))  # type: ignore[no-any-return]
 
     def list_webhooks(self, workspace_id: int) -> List[WebhookConfig]:
-        """List a workspace's webhooks.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """List a workspace's webhooks."""
         return self._run(self._list_webhooks_call(workspace_id))  # type: ignore[no-any-return]
 
     def create_webhook(
         self, workspace_id: int, request: WebhookConfigRequest
     ) -> CreateWebhookResponse:
-        """Create a webhook (at most 5 per workspace) and return it with its signing secret.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """Create a webhook (at most 5 per workspace) and return it with its signing secret."""
         return self._run(self._create_webhook_call(workspace_id, request))  # type: ignore[no-any-return]
 
     def get_webhook(self, workspace_id: int, webhook_id: int) -> WebhookConfig:
-        """Get a webhook.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """Get a webhook."""
         return self._run(self._get_webhook_call(workspace_id, webhook_id))  # type: ignore[no-any-return]
 
     def update_webhook(
@@ -546,139 +491,79 @@ class LanefulClient(BaseLanefulClient):
     ) -> WebhookConfig:
         """Replace a webhook's configuration.
 
-        Omitted batch_mode and transformation_type reset to False and "laneful".
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        Omitted batch_mode and transformation_type reset to False and "laneful"."""
         return self._run(self._update_webhook_call(workspace_id, webhook_id, request))  # type: ignore[no-any-return]
 
     def delete_webhook(self, workspace_id: int, webhook_id: int) -> SuccessResponse:
-        """Delete a webhook.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """Delete a webhook."""
         return self._run(self._delete_webhook_call(workspace_id, webhook_id))  # type: ignore[no-any-return]
 
     def get_webhook_secret(self, workspace_id: int, webhook_id: int) -> str:
-        """Read a webhook's signing secret. Read Only organization keys can't call this.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """Read a webhook's signing secret. Read Only organization keys can't call this."""
         return self._run(self._get_webhook_secret_call(workspace_id, webhook_id))  # type: ignore[no-any-return]
 
     def list_bounces(
         self, workspace_id: int, params: Optional[ListBouncesParams] = None
     ) -> ListBouncesResponse:
-        """List a workspace's bounces.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """List a workspace's bounces."""
         return self._run(self._list_bounces_call(workspace_id, params))  # type: ignore[no-any-return]
 
     def delete_bounces(self, workspace_id: int, emails: List[str]) -> SuccessResponse:
-        """Remove addresses from the bounce list, so email is sent to them again.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """Remove addresses from the bounce list, so email is sent to them again."""
         return self._run(self._delete_bounces_call(workspace_id, emails))  # type: ignore[no-any-return]
 
     def list_unsubscribes(
         self, workspace_id: int, params: Optional[ListUnsubscribesParams] = None
     ) -> ListUnsubscribesResponse:
-        """List a workspace's unsubscribes.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """List a workspace's unsubscribes."""
         return self._run(self._list_unsubscribes_call(workspace_id, params))  # type: ignore[no-any-return]
 
     def delete_unsubscribes(
         self, workspace_id: int, emails: List[str]
     ) -> SuccessResponse:
-        """Remove addresses from a workspace's unsubscribe list.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """Remove addresses from a workspace's unsubscribe list."""
         return self._run(self._delete_unsubscribes_call(workspace_id, emails))  # type: ignore[no-any-return]
 
     def list_api_keys(self, workspace_id: int) -> List[ApiKey]:
-        """List a workspace's API keys (without their secrets).
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """List a workspace's API keys (without their secrets)."""
         return self._run(self._list_api_keys_call(workspace_id))  # type: ignore[no-any-return]
 
     def create_api_key(self, workspace_id: int, request: ApiKeyRequest) -> ApiKey:
-        """Create an API key. The returned key is the only time the secret is returned.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """Create an API key. The returned key is the only time the secret is returned."""
         return self._run(self._create_api_key_call(workspace_id, request))  # type: ignore[no-any-return]
 
     def get_api_key(self, workspace_id: int, api_key_id: str) -> ApiKey:
-        """Get an API key (without its secret).
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """Get an API key (without its secret)."""
         return self._run(self._get_api_key_call(workspace_id, api_key_id))  # type: ignore[no-any-return]
 
     def update_api_key(
         self, workspace_id: int, api_key_id: str, request: ApiKeyRequest
     ) -> ApiKey:
-        """Change an API key's name, track or allowed IPs.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """Change an API key's name, track or allowed IPs."""
         return self._run(self._update_api_key_call(workspace_id, api_key_id, request))  # type: ignore[no-any-return]
 
     def delete_api_key(self, workspace_id: int, api_key_id: str) -> SuccessResponse:
-        """Delete an API key.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """Delete an API key."""
         return self._run(self._delete_api_key_call(workspace_id, api_key_id))  # type: ignore[no-any-return]
 
     def list_domain_fleet_radar(
         self, params: Optional[ListDomainFleetRadarParams] = None
     ) -> ListDomainFleetRadarResponse:
-        """Deliverability health of every sending domain, with the evidence behind it.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """Deliverability health of every sending domain, with the evidence behind it."""
         return self._run(self._list_domain_fleet_radar_call(params))  # type: ignore[no-any-return]
 
     def get_queue_depth(self, track_id: Optional[str] = None) -> QueueDepth:
-        """Mail queued for delivery per track and mailbox provider (enterprise only).
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """Mail queued for delivery per track and mailbox provider (enterprise only)."""
         return self._run(self._get_queue_depth_call(track_id))  # type: ignore[no-any-return]
 
     def list_google_postmaster_domain_stats(
         self, params: Optional[GooglePostmasterParams] = None
     ) -> ListGooglePostmasterDomainStatsResponse:
-        """Daily Google Postmaster Tools stats (spam, rejection, auth and TLS rates).
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """Daily Google Postmaster Tools stats (spam, rejection, auth and TLS rates)."""
         return self._run(self._list_google_postmaster_domain_stats_call(params))  # type: ignore[no-any-return]
 
     def list_google_postmaster_compliance_reports(
         self, params: Optional[GooglePostmasterParams] = None
     ) -> ListGooglePostmasterComplianceReportsResponse:
-        """Google Postmaster verdicts on the Gmail bulk-sender requirements.
-
-        Uses the organization API host (https://api.laneful.net).
-        """
+        """Google Postmaster verdicts on the Gmail bulk-sender requirements."""
         return self._run(self._list_google_postmaster_compliance_reports_call(params))  # type: ignore[no-any-return]
-
-    def close(self) -> None:
-        """Close the HTTP session."""
-        self.session.close()
-
-    def __enter__(self) -> "LanefulClient":
-        """Context manager entry."""
-        return self
-
-    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
-        """Context manager exit."""
-        self.close()
