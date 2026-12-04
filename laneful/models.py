@@ -77,16 +77,33 @@ class TrackingSettings:
 
 @dataclass
 class MailSettings:
-    """Request-level mail settings (sandbox mode, return message IDs, idempotency key).
+    """Request-level mail settings.
+
+    sandbox_mode accepts the request without validating the emails or the API key;
+    nothing is stored or sent.
+
+    return_message_ids adds message IDs to the response, one per email in request
+    order. Every email must then have exactly one recipient across to, cc and bcc.
 
     idempotency_key protects against duplicate sends: Laneful accepts a key once per
     organization for one hour. A repeated request with the same key is answered with
     status "accepted" (and no message IDs) and sends nothing. Keys are 1 to 36 bytes.
+    The body isn't compared, so use a new key for every distinct request; after a
+    timeout (HTTP 408) retry with the same key.
+
+    skip_suppressions sends every email in the request even to recipients on the
+    suppression list (hard bounces and unsubscribes, global or from the email's
+    unsubscribe group). Use it only for mail the recipient must get regardless, such
+    as password resets or legal notices: it can hurt sender reputation, and sending
+    marketing mail to unsubscribed addresses can break anti-spam laws. The suppression
+    list itself doesn't change, and unsubscribe links and headers still follow
+    tracking.unsubscribes.
     """
 
     sandbox_mode: Optional[bool] = None
     return_message_ids: Optional[bool] = None
     idempotency_key: Optional[str] = None
+    skip_suppressions: Optional[bool] = None
 
     def __post_init__(self) -> None:
         """Validate the idempotency key against the API's 1 to 36 byte limit."""
@@ -104,6 +121,8 @@ class MailSettings:
             result["sandbox_mode"] = self.sandbox_mode
         if self.return_message_ids is not None:
             result["return_message_ids"] = self.return_message_ids
+        if self.skip_suppressions is not None:
+            result["skip_suppressions"] = self.skip_suppressions
         return result
 
 

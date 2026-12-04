@@ -10,6 +10,7 @@ from urllib.parse import quote, urljoin
 from ._version import __version__
 from .exceptions import LanefulAPIError, LanefulAuthError
 from .models import Email, EmailList, EmailResponse, EmailResponseList, MailSettings
+from .org_calls import OrgCallsMixin
 from .org_models import (
     CreateDomainRequest,
     Domain,
@@ -29,7 +30,7 @@ from .org_models import (
 )
 
 
-class BaseLanefulClient(ABC):
+class BaseLanefulClient(OrgCallsMixin, ABC):
     """
     Base class for Laneful API clients.
 
@@ -234,7 +235,14 @@ class BaseLanefulClient(ABC):
 
     @abstractmethod
     def verify_domain(self, workspace_id: int, domain: str) -> Domain:
-        """Trigger DNS verification for a domain."""
+        """Trigger DNS verification for a domain.
+
+        Each of the returned domain's dns_records carries a status. Once the domain is
+        verified and its tracking CNAME points to Laneful, this also issues the tracking
+        hostname's HTTPS certificate. If that fails the domain stays verified and
+        LanefulAPIError is raised with status_code 400 (e.g. a CAA record blocks
+        letsencrypt.org), 429 (rate limited) or 503 (not issued yet); verify again.
+        """
         pass
 
     @abstractmethod
