@@ -115,6 +115,37 @@ asyncio.run(send_email_async())
 
 ### Creating Clients
 
+Laneful has two APIs on different hosts, and each takes its own kind of API key, so the SDK has two clients,
+each with an async version (`AsyncLanefulClient` and `AsyncLanefulOrgClient`):
+
+| Client | Host | API key type | Use it for |
+| --- | --- | --- | --- |
+| `LanefulClient` | your account's sending host, e.g. `https://your-endpoint.send.laneful.net` | `send_only` or `full_access` | sending email |
+| `LanefulOrgClient` | `https://api.laneful.net` | `api_only`, `read_only` or `full_access` | workspaces, lanes, tracks, domains, unsubscribe groups, webhooks, suppressions, API keys, usage and analytics |
+
+Only a `full_access` key works with both. An organization API key scoped to one workspace can only call that
+workspace's endpoints; the organization-wide ones (workspaces, lanes, tracks, usage and analytics) need a key for
+the whole organization.
+
+A `read_only` key can call only the methods that read (GET), and can't read a webhook's signing
+secret; anything else is rejected with a 403.
+
+```python
+from laneful import LanefulClient, LanefulOrgClient
+
+client = LanefulClient(sending_base_url, send_key)
+org = LanefulOrgClient(org_key)  # https://api.laneful.net
+```
+
+`LanefulOrgClient(auth_token, base_url=..., timeout=..., verify_ssl=...)` takes `base_url` to point it at
+another host, such as a test server.
+
+#### Upgrading from 1.x
+
+2.0 moves every organization method (domains, unsubscribe groups, analytics and the rest) from `LanefulClient`
+and `AsyncLanefulClient` to `LanefulOrgClient` and `AsyncLanefulOrgClient`. Sending is unchanged. Replace
+`LanefulClient("https://api.laneful.net", key)` with `LanefulOrgClient(key)`.
+
 #### Synchronous Client
 
 ```python
@@ -192,6 +223,8 @@ print(f"Status: {response.status}")
 print(f"Message ID: {response.message_id}")
 print(f"Message IDs: {response.message_ids}")
 ```
+
+Set `skip_suppressions` to send even to addresses on the workspace's bounce and unsubscribe suppression lists, for senders that keep their own suppression list. Sandbox mode skips validation of the emails and the API key, and returning message IDs needs exactly one recipient per email. A send that fails with HTTP 408 may already have been partly accepted: retry it with the same idempotency key.
 
 #### Duplicate Send Protection
 
@@ -400,13 +433,13 @@ async def send_emails_async(emails):
 
 ## Domain, unsubscribe groups, and analytics
 
-These endpoints live on the organization API host. Point the client at it:
+These endpoints are on `LanefulOrgClient` (or `AsyncLanefulOrgClient`), which calls the organization API host
+with an `api_only`, `read_only` or `full_access` key:
 
 ```python
-client = LanefulClient(
-    base_url="https://api.laneful.net",
-    auth_token="your-auth-token",
-)
+from laneful import LanefulOrgClient
+
+org = LanefulOrgClient("your-org-api-key")
 ```
 
 ### Unsubscribe groups
@@ -414,9 +447,9 @@ client = LanefulClient(
 ```python
 from laneful import ListUnsubscribeGroupsParams
 
-groups = client.list_unsubscribe_groups(42, ListUnsubscribeGroupsParams(limit=50))
-created = client.create_unsubscribe_group(42, "Newsletters")
-updated = client.update_unsubscribe_group(42, created.unsubscribe_group_id, "Weekly Newsletters")
+groups = org.list_unsubscribe_groups(42, ListUnsubscribeGroupsParams(limit=50))
+created = org.create_unsubscribe_group(42, "Newsletters")
+updated = org.update_unsubscribe_group(42, created.unsubscribe_group_id, "Weekly Newsletters")
 ```
 
 ### Domains
@@ -424,22 +457,22 @@ updated = client.update_unsubscribe_group(42, created.unsubscribe_group_id, "Wee
 ```python
 from laneful import CreateDomainRequest, ListDomainsParams, UpdateDomainRequest
 
-listing = client.list_domains(42, ListDomainsParams(limit=50))
-domain = client.create_domain(
+listing = org.list_domains(42, ListDomainsParams(limit=50))
+domain = org.create_domain(
     42,
     CreateDomainRequest(domain="mydomain.com", tracking="tracking", return_path="return-path"),
 )
-domain = client.get_domain(42, "mydomain.com")
-domain = client.verify_domain(42, "mydomain.com")
+domain = org.get_domain(42, "mydomain.com")
+domain = org.verify_domain(42, "mydomain.com")
 
 # Set the email track; pass "" to clear it, or omit email_track_id to leave it unchanged
-domain = client.update_domain(
+domain = org.update_domain(
     42,
     "mydomain.com",
     UpdateDomainRequest(email_track_id="e59f0a35-05bc-4516-b585-c06f69c3e67e"),
 )
 
-client.delete_domain(42, "mydomain.com")
+org.delete_domain(42, "mydomain.com")
 ```
 
 ### Deliverability analytics
@@ -451,7 +484,7 @@ from laneful import (
     ListSndsReportsParams,
 )
 
-radar = client.list_domain_spam_ratio_radar(
+radar = org.list_domain_spam_ratio_radar(
     ListDomainSpamRatioRadarParams(
         workspace_ids=[1, 2],
         domain="example.com",
@@ -460,12 +493,49 @@ radar = client.list_domain_spam_ratio_radar(
     )
 )
 
-postmaster = client.list_google_postmaster_spam_reports(
+postmaster = org.list_google_postmaster_spam_reports(
     ListGooglePostmasterSpamReportsParams(domain="example.com")
 )
 
-snds = client.list_snds_reports(ListSndsReportsParams(ip="203.0.113.5"))
+snds = org.list_snds_reports(ListSndsReportsParams(ip="203.0.113.5"))
 ```
+
+### Workspaces, lanes, tracks, webhooks, suppressions and API keys
+
+`LanefulOrgClient` covers the whole Organization API. Lanes are sending paths (a dedicated IP or your own SMTP relay), tracks group lanes, and an API key sends through a track. Webhooks are limited to 5 per workspace; creating one returns its signing secret, and updating one replaces it whole, so a batch mode or transformation type you leave out resets to `false` and `laneful`. A new API key's secret is only returned when it is created. For a relay lane, TLS on means TLS from the start of the connection (implicit TLS, usually port 465); leave it off for STARTTLS (usually port 587).
+
+```python
+from laneful import ApiKeyRequest, CreateTrackRequest, ListBouncesParams, RelayLane, TimeSeriesParams, WebhookConfigRequest
+
+ws = org.create_workspace("Marketing")
+
+lane_id = org.create_relay_lane(
+    "Relay", RelayLane(hostname="smtp.example.com", username="user", password="secret", port=465, use_tls=True)
+)
+track = org.create_track(CreateTrackRequest(title="Transactional", lane_ids=[lane_id]))
+
+hook = org.create_webhook(
+    ws.workspace_id,
+    WebhookConfigRequest(webhook_url="https://example.com/hooks/laneful", event_types=["bounce", "drop"]),
+)
+print(hook.signing_secret)  # verify payloads with it
+
+key = org.create_api_key(ws.workspace_id, ApiKeyRequest(name="Backend", track_id=track.track_id))
+print(key.key)  # only returned now
+
+bounces = org.list_bounces(ws.workspace_id, ListBouncesParams(email="user@example.com"))
+org.delete_bounces(ws.workspace_id, ["user@example.com"])
+org.delete_unsubscribes(ws.workspace_id, ["user@example.com"])
+
+stats = org.get_email_stats(TimeSeriesParams(granularity="day"))
+fleet = org.list_domain_fleet_radar()
+depth = org.get_queue_depth()
+```
+
+`AsyncLanefulOrgClient` has the same methods.
+
+Email stats count events on the UTC day they happened, so a day can show more deliveries than sends. The domain fleet radar ranks every sending domain by deliverability health (worst first), and queue depth (enterprise only) shows mail waiting for delivery per track and mailbox provider. `verify_domain` now returns each required DNS record with its status (`verified`, `missing`, `invalid` or `multiple_records`); it fails with 429 when checks are rate limited and 503 when DNS lookups are unavailable, so retry those later.
+
 
 ## Webhook Handling
 

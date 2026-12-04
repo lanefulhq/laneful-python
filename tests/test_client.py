@@ -12,6 +12,7 @@ from laneful import (
     Email,
     EmailResponse,
     LanefulClient,
+    LanefulOrgClient,
     ListDomainSpamRatioRadarParams,
     ListDomainsParams,
     MailSettings,
@@ -29,6 +30,7 @@ class TestLanefulClient:
         self.client = LanefulClient(
             base_url="https://test.laneful.net", auth_token="test-token"
         )
+        self.org = LanefulOrgClient("test-token", base_url="https://test.laneful.net")
 
         self.sample_email = Email(
             from_address=Address(email="sender@test.com", name="Test Sender"),
@@ -262,7 +264,7 @@ class TestLanefulClient:
                 ]
             },
         )
-        result = self.client.list_unsubscribe_groups(42)
+        result = self.org.list_unsubscribe_groups(42)
         assert result.unsubscribe_groups[0].name == "Newsletters"
         assert "/workspaces/42/unsubscribe-groups" in mock_request.call_args[1]["url"]
 
@@ -276,7 +278,7 @@ class TestLanefulClient:
                 "pagination": {"next_cursor": "next"},
             },
         )
-        result = self.client.list_domains(
+        result = self.org.list_domains(
             42, ListDomainsParams(limit=25, filter_domain="example.com")
         )
         assert result.domains[0].domain == "example.com"
@@ -290,11 +292,11 @@ class TestLanefulClient:
     def test_get_and_mutate_domain(self, mock_request):
         """Domain get/create/update/verify/delete hit the encoded path."""
         self._ok(mock_request, {"domain": "example.com", "verified": True})
-        domain = self.client.get_domain(42, "example.com")
+        domain = self.org.get_domain(42, "example.com")
         assert domain.domain == "example.com"
         assert "/workspaces/42/domains/example.com" in mock_request.call_args[1]["url"]
 
-        self.client.create_domain(
+        self.org.create_domain(
             42,
             CreateDomainRequest(domain="example.com", tracking="t", return_path="rp"),
         )
@@ -305,15 +307,15 @@ class TestLanefulClient:
             "return_path": "rp",
         }
 
-        self.client.update_domain(42, "example.com", UpdateDomainRequest(""))
+        self.org.update_domain(42, "example.com", UpdateDomainRequest(""))
         assert mock_request.call_args[1]["method"] == "PATCH"
         assert mock_request.call_args[1]["json"] == {"email_track_id": ""}
 
-        self.client.verify_domain(42, "example.com")
+        self.org.verify_domain(42, "example.com")
         assert mock_request.call_args[1]["url"].endswith("/verify")
 
         self._ok(mock_request, {"message": "deleted"})
-        deleted = self.client.delete_domain(42, "example.com")
+        deleted = self.org.delete_domain(42, "example.com")
         assert deleted.message == "deleted"
         assert mock_request.call_args[1]["method"] == "DELETE"
 
@@ -324,14 +326,14 @@ class TestLanefulClient:
             mock_request,
             {"unsubscribe_group": {"unsubscribe_group_id": 9, "name": "Newsletters"}},
         )
-        created = self.client.create_unsubscribe_group(42, "Newsletters")
+        created = self.org.create_unsubscribe_group(42, "Newsletters")
         assert created.unsubscribe_group_id == 9
         assert created.name == "Newsletters"
         assert mock_request.call_args[1]["method"] == "POST"
         assert mock_request.call_args[1]["json"] == {"name": "Newsletters"}
 
         self._ok(mock_request, {"unsubscribe_group_id": 9, "name": "Weekly"})
-        updated = self.client.update_unsubscribe_group(42, 9, "Weekly")
+        updated = self.org.update_unsubscribe_group(42, 9, "Weekly")
         assert updated.name == "Weekly"
         assert mock_request.call_args[1]["method"] == "PATCH"
         assert "/unsubscribe-groups/9" in mock_request.call_args[1]["url"]
@@ -340,7 +342,7 @@ class TestLanefulClient:
     def test_analytics_repeated_workspace_ids(self, mock_request):
         """Analytics radar repeats workspace_ids query keys."""
         self._ok(mock_request, {"radar": []})
-        self.client.list_domain_spam_ratio_radar(
+        self.org.list_domain_spam_ratio_radar(
             ListDomainSpamRatioRadarParams(workspace_ids=[1, 2])
         )
         assert mock_request.call_args[1]["params"] == [
@@ -350,12 +352,12 @@ class TestLanefulClient:
         assert "/analytics/radar/domain-spam-ratio" in mock_request.call_args[1]["url"]
 
         self._ok(mock_request, {"spam_reports": []})
-        self.client.list_google_postmaster_spam_reports()
+        self.org.list_google_postmaster_spam_reports()
         assert (
             "/analytics/google-postmaster/spam-reports"
             in mock_request.call_args[1]["url"]
         )
 
         self._ok(mock_request, {"snds_reports": []})
-        self.client.list_snds_reports()
+        self.org.list_snds_reports()
         assert "/analytics/microsoft-snds/reports" in mock_request.call_args[1]["url"]

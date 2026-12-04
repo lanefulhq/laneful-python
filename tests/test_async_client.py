@@ -9,7 +9,7 @@ try:
     import aiohttp
     from aiohttp import ClientTimeout
 
-    from laneful import AsyncLanefulClient
+    from laneful import AsyncLanefulClient, AsyncLanefulOrgClient
 
     AIOHTTP_AVAILABLE = True
 except ImportError:
@@ -39,6 +39,9 @@ class TestAsyncLanefulClient:
         """Set up test fixtures."""
         self.client = AsyncLanefulClient(
             base_url="https://test.laneful.net", auth_token="test-token"
+        )
+        self.org = AsyncLanefulOrgClient(
+            "test-token", base_url="https://test.laneful.net"
         )
 
         self.sample_email = Email(
@@ -315,7 +318,7 @@ class TestAsyncLanefulClient:
     async def test_org_apis(self):
         """Async org methods parse responses and hit the same endpoints."""
         with patch.object(
-            self.client,
+            self.org,
             "_make_request",
             return_value={
                 "unsubscribe_groups": [
@@ -323,34 +326,34 @@ class TestAsyncLanefulClient:
                 ]
             },
         ) as mock_request:
-            groups = await self.client.list_unsubscribe_groups(42)
+            groups = await self.org.list_unsubscribe_groups(42)
             assert groups.unsubscribe_groups[0].name == "Newsletters"
             mock_request.assert_called_once_with(
                 "GET", "/workspaces/42/unsubscribe-groups", params=None
             )
 
         with patch.object(
-            self.client,
+            self.org,
             "_make_request",
             return_value={
                 "unsubscribe_group": {"unsubscribe_group_id": 9, "name": "N"}
             },
         ) as mock_request:
-            created = await self.client.create_unsubscribe_group(42, "N")
+            created = await self.org.create_unsubscribe_group(42, "N")
             assert created.unsubscribe_group_id == 9
             mock_request.assert_called_once_with(
                 "POST", "/workspaces/42/unsubscribe-groups", {"name": "N"}
             )
 
         with patch.object(
-            self.client,
+            self.org,
             "_make_request",
             return_value={
                 "domains": [{"domain": "example.com", "verified": True}],
                 "pagination": {"next_cursor": "next"},
             },
         ) as mock_request:
-            listing = await self.client.list_domains(
+            listing = await self.org.list_domains(
                 42, ListDomainsParams(limit=25, filter_domain="example.com")
             )
             assert listing.domains[0].domain == "example.com"
@@ -361,34 +364,34 @@ class TestAsyncLanefulClient:
             )
 
         with patch.object(
-            self.client,
+            self.org,
             "_make_request",
             return_value={"domain": {"domain": "example.com", "verified": True}},
         ) as mock_request:
-            domain = await self.client.get_domain(42, "example.com")
+            domain = await self.org.get_domain(42, "example.com")
             assert domain.verified is True
-            await self.client.create_domain(
+            await self.org.create_domain(
                 42,
                 CreateDomainRequest(
                     domain="example.com", tracking="t", return_path="rp"
                 ),
             )
-            await self.client.update_domain(42, "example.com", UpdateDomainRequest(""))
-            await self.client.verify_domain(42, "example.com")
+            await self.org.update_domain(42, "example.com", UpdateDomainRequest(""))
+            await self.org.verify_domain(42, "example.com")
 
         with patch.object(
-            self.client, "_make_request", return_value={"message": "deleted"}
+            self.org, "_make_request", return_value={"message": "deleted"}
         ) as mock_request:
-            deleted = await self.client.delete_domain(42, "example.com")
+            deleted = await self.org.delete_domain(42, "example.com")
             assert deleted.message == "deleted"
             mock_request.assert_called_once_with(
                 "DELETE", "/workspaces/42/domains/example.com"
             )
 
         with patch.object(
-            self.client, "_make_request", return_value={"radar": []}
+            self.org, "_make_request", return_value={"radar": []}
         ) as mock_request:
-            await self.client.list_domain_spam_ratio_radar(
+            await self.org.list_domain_spam_ratio_radar(
                 ListDomainSpamRatioRadarParams(workspace_ids=[1, 2])
             )
             mock_request.assert_called_once_with(
