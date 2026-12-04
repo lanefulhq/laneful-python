@@ -4,9 +4,8 @@ Asynchronous Laneful API client implementation.
 Requires: pip install laneful[async]
 """
 
-import warnings
-
 import asyncio
+import warnings
 from typing import Any, Dict, List, Optional
 
 try:
@@ -17,12 +16,16 @@ except ImportError:
     )
 
 from .base import BaseLanefulClient
+from .exceptions import LanefulError
+from .models import Email, EmailList, EmailResponse, EmailResponseList, MailSettings
 from .org_calls import _Call
 from .org_models import (
     ApiKey,
     ApiKeyRequest,
+    CreateDomainRequest,
     CreateTrackRequest,
     CreateWebhookResponse,
+    Domain,
     EmailStats,
     EmailUsage,
     GooglePostmasterParams,
@@ -31,43 +34,37 @@ from .org_models import (
     ListBouncesResponse,
     ListDomainFleetRadarParams,
     ListDomainFleetRadarResponse,
-    ListGooglePostmasterComplianceReportsResponse,
-    ListGooglePostmasterDomainStatsResponse,
-    ListLanesParams,
-    ListLanesResponse,
-    ListTracksResponse,
-    ListUnsubscribesParams,
-    ListUnsubscribesResponse,
-    ListWorkspacesParams,
-    ListWorkspacesResponse,
-    QueueDepth,
-    RelayLane,
-    TimeSeriesParams,
-    Track,
-    UpdateTrackRequest,
-    WebhookConfig,
-    WebhookConfigRequest,
-    Workspace,
-)
-from .exceptions import LanefulError
-from .models import Email, EmailList, EmailResponse, EmailResponseList, MailSettings
-from .org_models import (
-    CreateDomainRequest,
-    Domain,
     ListDomainSpamRatioRadarParams,
     ListDomainSpamRatioRadarResponse,
     ListDomainsParams,
     ListDomainsResponse,
+    ListGooglePostmasterComplianceReportsResponse,
+    ListGooglePostmasterDomainStatsResponse,
     ListGooglePostmasterSpamReportsParams,
     ListGooglePostmasterSpamReportsResponse,
+    ListLanesParams,
+    ListLanesResponse,
     ListSndsReportsParams,
     ListSndsReportsResponse,
+    ListTracksResponse,
     ListUnsubscribeGroupsParams,
     ListUnsubscribeGroupsResponse,
+    ListUnsubscribesParams,
+    ListUnsubscribesResponse,
+    ListWorkspacesParams,
+    ListWorkspacesResponse,
     QueryItems,
+    QueueDepth,
+    RelayLane,
     SuccessResponse,
+    TimeSeriesParams,
+    Track,
     UnsubscribeGroup,
     UpdateDomainRequest,
+    UpdateTrackRequest,
+    WebhookConfig,
+    WebhookConfigRequest,
+    Workspace,
 )
 
 
@@ -585,7 +582,9 @@ class AsyncLanefulClient(BaseLanefulClient):
 
         Uses the organization API host (https://api.laneful.net).
         """
-        return await self._run(self._update_webhook_call(workspace_id, webhook_id, request))  # type: ignore[no-any-return]
+        return await self._run(  # type: ignore[no-any-return]
+            self._update_webhook_call(workspace_id, webhook_id, request)
+        )
 
     async def delete_webhook(
         self, workspace_id: int, webhook_id: int
@@ -667,7 +666,9 @@ class AsyncLanefulClient(BaseLanefulClient):
 
         Uses the organization API host (https://api.laneful.net).
         """
-        return await self._run(self._update_api_key_call(workspace_id, api_key_id, request))  # type: ignore[no-any-return]
+        return await self._run(  # type: ignore[no-any-return]
+            self._update_api_key_call(workspace_id, api_key_id, request)
+        )
 
     async def delete_api_key(
         self, workspace_id: int, api_key_id: str
@@ -710,7 +711,9 @@ class AsyncLanefulClient(BaseLanefulClient):
 
         Uses the organization API host (https://api.laneful.net).
         """
-        return await self._run(self._list_google_postmaster_compliance_reports_call(params))  # type: ignore[no-any-return]
+        return await self._run(  # type: ignore[no-any-return]
+            self._list_google_postmaster_compliance_reports_call(params)
+        )
 
     async def close(self) -> None:
         """Close the HTTP session."""
