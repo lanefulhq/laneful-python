@@ -236,7 +236,7 @@ class LanefulOrgClient(OrgCallsMixin, _SyncHttpClient):
     unsubscribe groups, webhooks, bounces and unsubscribes, API keys, usage and
     deliverability analytics.
 
-    It needs an api_only or full_access API key. A key scoped to one workspace can
+    It needs an api_only, read_only or full_access API key. A key scoped to one workspace can
     only call that workspace's endpoints.
 
     Example:
@@ -255,7 +255,7 @@ class LanefulOrgClient(OrgCallsMixin, _SyncHttpClient):
         Initialize the organization API client.
 
         Args:
-            auth_token: An api_only or full_access API key
+            auth_token: An api_only, read_only or full_access API key
             base_url: Organization API host (default: https://api.laneful.net)
             timeout: Request timeout in seconds (default: 30.0)
             verify_ssl: Whether to verify SSL certificates (default: True)

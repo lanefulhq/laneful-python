@@ -477,6 +477,27 @@ def test_verify_domain_raises_status(mock_request):
     assert excinfo.value.status_code == 503
 
 
+@pytest.mark.parametrize(
+    "status,body,expected",
+    [
+        (400, {"message": "request body has an error"}, "request body has an error"),
+        (
+            400,
+            {"error": "relay_auth_failed", "message": "SMTP authentication failed"},
+            "relay_auth_failed: SMTP authentication failed",
+        ),
+        (404, {"code": 404, "error": "Workspace not found"}, "Workspace not found"),
+    ],
+)
+@patch("requests.Session.request")
+def test_api_error_reads_error_and_message(mock_request, status, body, expected):
+    mock_request.return_value = _response(body, status=status)
+    with pytest.raises(LanefulAPIError) as excinfo:
+        LanefulOrgClient("token").delete_workspace(9)
+    assert excinfo.value.status_code == status
+    assert excinfo.value.message == expected
+
+
 @patch("requests.Session.request")
 def test_skip_suppressions(mock_request):
     mock_request.return_value = _response({"status": "accepted"})

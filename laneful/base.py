@@ -98,11 +98,17 @@ class BaseLanefulClient(ABC):
 
         # Handle API errors
         if status_code >= 400:
-            error_message = (
-                response_data.get("error")
-                or response_data.get("message")
-                or f"HTTP {status_code}"
-            )
+            # Most errors are {"error": "..."}; request-validation errors and unknown
+            # routes on the organization API are {"message": "..."}; a failed lane
+            # creation has both, an error code and a message.
+            error = response_data.get("error")
+            message = response_data.get("message")
+            error = error if isinstance(error, str) and error else None
+            message = message if isinstance(message, str) and message else None
+            if error and message and error != message:
+                error_message = f"{error}: {message}"
+            else:
+                error_message = error or message or f"HTTP {status_code}"
             raise LanefulAPIError(
                 message=str(error_message),
                 status_code=status_code,

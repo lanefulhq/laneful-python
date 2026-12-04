@@ -121,11 +121,14 @@ each with an async version (`AsyncLanefulClient` and `AsyncLanefulOrgClient`):
 | Client | Host | API key type | Use it for |
 | --- | --- | --- | --- |
 | `LanefulClient` | your account's sending host, e.g. `https://your-endpoint.send.laneful.net` | `send_only` or `full_access` | sending email |
-| `LanefulOrgClient` | `https://api.laneful.net` | `api_only` or `full_access` | workspaces, lanes, tracks, domains, unsubscribe groups, webhooks, suppressions, API keys, usage and analytics |
+| `LanefulOrgClient` | `https://api.laneful.net` | `api_only`, `read_only` or `full_access` | workspaces, lanes, tracks, domains, unsubscribe groups, webhooks, suppressions, API keys, usage and analytics |
 
 Only a `full_access` key works with both. An organization API key scoped to one workspace can only call that
 workspace's endpoints; the organization-wide ones (workspaces, lanes, tracks, usage and analytics) need a key for
 the whole organization.
+
+A `read_only` key can call only the methods that read (GET), and can't read a webhook's signing
+secret; anything else is rejected with a 403.
 
 ```python
 from laneful import LanefulClient, LanefulOrgClient
@@ -431,7 +434,7 @@ async def send_emails_async(emails):
 ## Domain, unsubscribe groups, and analytics
 
 These endpoints are on `LanefulOrgClient` (or `AsyncLanefulOrgClient`), which calls the organization API host
-with an `api_only` or `full_access` key:
+with an `api_only`, `read_only` or `full_access` key:
 
 ```python
 from laneful import LanefulOrgClient
