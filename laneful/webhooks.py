@@ -35,6 +35,18 @@ class WebhookEventType(Enum):
     EMAIL_FAILED = "drop"
 
 
+class DropReason(str, Enum):
+    """Reasons Laneful gives in a drop event's ``reason`` (``event.data["reason"]``).
+
+    Other strings may be added later, so handle unknown values.
+    """
+
+    SUPPRESSED = "suppressed"
+    INVALID_X_LANEFUL_API_HEADER = "invalid X-Laneful-API header"
+    SMTP_LOOP = "SMTP loop"
+    UNKNOWN = "unknown"
+
+
 # Deprecated email.* event names and the real event names they map to.
 _LEGACY_EVENT_NAMES = {
     "email.sent": "request",
@@ -84,6 +96,9 @@ class WebhookEvent:
 
     Common fields are attributes. Event-specific fields (url, referer, client_ip,
     is_hard, code, extended_code, text, reason, mx_host, ...) are in ``data``.
+    Delivery events carry ``queue_time_sec`` (seconds from acceptance, or from
+    send_time if scheduled, until delivery) and ``relay`` (True for relay lanes);
+    drop events carry ``reason`` (see DropReason).
     ``id`` is unique per event and unchanged when an event is delivered again.
     """
 
